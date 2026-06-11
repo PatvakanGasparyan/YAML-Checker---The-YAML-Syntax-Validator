@@ -1,0 +1,41 @@
+# Exclude everything that is not needed in the production image.
+# The Dockerfile explicitly COPYs only what it needs.
+
+# Python runtime artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+.Python
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Development and test files
+tests/
+pytest.ini
+requirements-dev.txt
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Secrets — never send to Docker daemon
+.env
+.env.*
+
+# Version control and IDE
+.git/
+.gitignore
+.gitattributes
+.idea/
+.vscode/
+
+# Documentation
+*.md

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YAML Validator — Online YAML Checker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="page">
+    <header class="header">
+      <h1>YAML Validator</h1>
+      <p>Paste your YAML below, click <strong>Validate</strong> to check syntax, or <strong>Fix YAML</strong> to auto-correct with AI.</p>
+    </header>
+
+    <main class="main">
+      <!-- Input area -->
+      <section class="panel">
+        <div class="panel-header">
+          <label class="panel-label" for="yamlInput">Enter YAML here:</label>
+
+          <!-- Strict mode toggle -->
+          <label class="strict-toggle" title="Strict mode rejects bare scalars (plain strings, URLs, numbers). Valid YAML must be a mapping or sequence.">
+            <input type="checkbox" id="strictMode" role="switch" aria-checked="false">
+            <span class="strict-toggle-track"></span>
+            <span class="strict-toggle-label">Strict mode</span>
+            <span class="strict-toggle-hint">(requires key: value structure)</span>
+          </label>
+        </div>
+
+        <div class="editor-wrap" id="editorWrap">
+          <div class="line-numbers" id="lineNumbers" aria-hidden="true">1</div>
+          <textarea
+            id="yamlInput"
+            class="yaml-input"
+            spellcheck="false"
+            placeholder="name: example&#10;version: 1&#10;items:&#10;  - one&#10;  - two"
+          ></textarea>
+        </div>
+
+        <div class="toolbar">
+          <button type="button" id="validateBtn" class="btn btn-primary">Validate</button>
+          <button type="button" id="fixBtn" class="btn btn-accent">Fix YAML</button>
+          <button type="button" id="clearBtn" class="btn btn-secondary">Clear</button>
+        </div>
+      </section>
+
+      <!-- Validation output -->
+      <section class="panel">
+        <h2 class="panel-title">Results:</h2>
+        <div id="results" class="results results-empty">
+          <p>Validation results will appear here.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,155 @@
+name: Deploy to AWS
+
+# Trigger: only when the CI workflow completes successfully on main.
+# This guarantees tests, lint, and Docker build all passed before deploying.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+# Prevent concurrent deployments — queue rather than cancel.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  # ─────────────────────────────────────────────────────────────────────────
+  # Build & push images to ECR
+  # ─────────────────────────────────────────────────────────────────────────
+  build-and-push:
+    name: Build & push to ECR
+    runs-on: ubuntu-latest
+    # Abort immediately if CI did not succeed.
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    outputs:
+      image-tag: ${{ steps.vars.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Set image tag (full SHA)
+        id: vars
+        run: echo "tag=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # ── Backend ────────────────────────────────────────────────────────
+      - name: Docker metadata — backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.ECR_REGISTRY }}/yaml-validator-backend
+          tags: |
+            type=sha,format=long,prefix=sha-
+            type=raw,value=latest
+
+      - name: Build & push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # ── Frontend ───────────────────────────────────────────────────────
+      - name: Docker metadata — frontend
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.ECR_REGISTRY }}/yaml-validator-frontend
+          tags: |
+            type=sha,format=long,prefix=sha-
+            type=raw,value=latest
+
+      - name: Build & push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: web
+          push: true
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          labels: ${{ steps.meta-frontend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # Deploy to ECS
+  # ─────────────────────────────────────────────────────────────────────────
+  deploy:
+    name: Deploy to ECS
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    # Explicit guard — only deploy when CI passed (belt + suspenders).
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    environment: production
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Download current ECS task definition
+        # --query taskDefinition extracts just the task definition object.
+        # The amazon-ecs-render-task-definition action strips read-only fields
+        # (taskDefinitionArn, revision, status, etc.) before re-registration.
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition yaml-validator \
+            --query taskDefinition \
+            --output json \
+            > task-definition.json
+
+      - name: Inject new backend image into task definition
+        id: task-def-backend
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: backend
+          image: ${{ secrets.ECR_REGISTRY }}/yaml-validator-backend:sha-${{ github.event.workflow_run.head_sha }}
+
+      - name: Inject new frontend image into task definition
+        id: task-def-frontend
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: ${{ steps.task-def-backend.outputs.task-definition }}
+          container-name: frontend
+          image: ${{ secrets.ECR_REGISTRY }}/yaml-validator-frontend:sha-${{ github.event.workflow_run.head_sha }}
+
+      - name: Deploy updated task definition to ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task-def-frontend.outputs.task-definition }}
+          service: yaml-validator-service
+          cluster: yaml-validator
+          wait-for-service-stability: true
+
+      - name: Deployment summary
+        run: |
+          echo "================================================"
+          echo " Deployment complete"
+          echo " SHA:   ${{ github.event.workflow_run.head_sha }}"
+          echo " Image: sha-${{ github.event.workflow_run.head_sha }}"
+          echo "================================================"

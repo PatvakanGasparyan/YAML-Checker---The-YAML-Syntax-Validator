@@ -1,0 +1,6 @@
+# Development and testing dependencies — not included in the production image.
+-r requirements.txt
+
+pytest==8.3.5
+httpx==0.28.1      # sync/async test client for FastAPI
+ruff==0.9.2        # linter + formatter

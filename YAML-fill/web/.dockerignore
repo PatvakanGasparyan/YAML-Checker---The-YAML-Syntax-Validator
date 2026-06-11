@@ -1,0 +1,6 @@
+# Exclude files that are not served by Nginx.
+
+.git/
+.gitignore
+*.md
+assets/.gitkeep
